@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>コグトレ・チャレンジ</title>
+    <style>
+        :root { --main-bg: #fdfaf0; --accent: #ff6f61; --text: #333; }
+        body { font-family: 'Hiragino Sans', 'Meiryo', sans-serif; background-color: var(--main-bg); color: var(--text); text-align: center; margin: 0; padding: 20px; }
+        .card { background: white; border-radius: 15px; padding: 20px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); max-width: 600px; margin: 0 auto; }
+        .header-info { display: flex; justify-content: space-around; margin-bottom: 20px; font-weight: bold; font-size: 1.2rem; }
+        
+        /* ゲーム画面 */
+        .target-box { font-size: 60px; margin: 20px auto; width: 120px; height: 120px; line-height: 120px; border: 4px dashed var(--accent); border-radius: 10px; background: #fffaf0; position: relative;}
+        .mirrored { transform: scaleX(-1); display: inline-block; color: #2e8b57; } /* 回転図形用 */
+        
+        .options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; margin-top: 20px; }
+        .btn { font-size: 40px; padding: 10px; border: 2px solid #ddd; border-radius: 12px; background: #fff; cursor: pointer; transition: 0.2s; }
+        .btn:hover { background: #fff5f5; }
+        .btn:active { transform: scale(0.95); background: #ffe4e1; }
+
+        /* 記録・印刷用 */
+        #result-area { margin-top: 30px; border-top: 2px solid #ccc; padding-top: 20px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #ccc; padding: 8px; font-size: 0.9rem; }
+        .print-btn { background: #4caf50; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; margin-top: 10px; }
+
+        @media print { .no-print { display: none; } body { background: white; } .card { box-shadow: none; border: 1px solid #000; } }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2 class="no-print">コグトレ・チャレンジ！</h2>
+    
+    <div class="no-print" style="margin-bottom: 20px;">
+        <button onclick="startGame('search')">記号さがし</button>
+        <button onclick="startGame('rotate')">鏡（かがみ）あわせ</button>
+    </div>
+
+    <div class="header-info">
+        <div>スコア: <span id="score">0</span></div>
+        <div>のこり: <span id="timer">30</span>秒</div>
+    </div>
+
+    <div id="game-view">
+        <p id="instruction">ボタンを押してスタート！</p>
+        <div id="target-display" class="target-box">？</div>
+        <div class="options" id="options-container"></div>
+    </div>
+
+    <div id="result-area">
+        <h3>📊 これまでのきろく</h3>
+        <table id="history-table">
+            <thead><tr><th>日付</th><th>モード</th><th>スコア</th></tr></thead>
+            <tbody id="history-body"></tbody>
+        </table>
+        <button class="print-btn no-print" onclick="window.print()">結果を印刷する</button>
+        <button class="no-print" style="background:#888; color:white; border:none; padding:10px;" onclick="clearHistory()">きろくを消す</button>
+    </div>
+</div>
+
+<script>
+    let score = 0;
+    let timeLeft = 30;
+    let timerId = null;
+    let currentMode = '';
+    const symbols = ["★", "▲", "●", "◆", "■", "♣", "♠", "♥", "♦", "☀", "☁", "☂"];
+    const kanji = ["右", "左", "石", "上", "下", "大", "小"];
+
+    function startGame(mode) {
+        currentMode = mode;
+        score = 0;
+        timeLeft = 30;
+        document.getElementById('score').textContent = score;
+        document.getElementById('instruction').textContent = mode === 'search' ? "同じ形をえらぼう！" : "鏡に映った形はどれ？";
+        
+        clearInterval(timerId);
+        timerId = setInterval(updateTimer, 1000);
+        nextQuestion();
+    }
+
+    function updateTimer() {
+        timeLeft--;
+        document.getElementById('timer').textContent = timeLeft;
+        if (timeLeft <= 0) {
+            clearInterval(timerId);
+            finishGame();
+        }
+    }
+
+    function nextQuestion() {
+        const container = document.getElementById('options-container');
+        const targetDisplay = document.getElementById('target-display');
+        container.innerHTML = "";
+        
+        let pool = currentMode === 'search' ? symbols : kanji;
+        let target = pool[Math.floor(Math.random() * pool.length)];
+
+        // ターゲット表示
+        if(currentMode === 'rotate') {
+            targetDisplay.innerHTML = `<span class="mirrored">${target}</span>`;
+        } else {
+            targetDisplay.textContent = target;
+        }
+
+        // 選択肢作成
+        let choices = [target];
+        while(choices.length < 6) {
+            let rand = pool[Math.floor(Math.random() * pool.length)];
+            if(!choices.includes(rand)) choices.push(rand);
+        }
+        choices.sort(() => Math.random() - 0.5);
+
+        choices.forEach(char => {
+            const btn = document.createElement('button');
+            btn.className = 'btn';
+            btn.textContent = char;
+            btn.onclick = () => {
+                if(char === target) {
+                    score++;
+                    document.getElementById('score').textContent = score;
+                    nextQuestion();
+                }
+            };
+            container.appendChild(btn);
+        });
+    }
+
+    function finishGame() {
+        alert("タイムアップ！ スコアは " + score + "点でした！");
+        saveRecord(currentMode, score);
+        showHistory();
+    }
+
+    function saveRecord(mode, score) {
+        const history = JSON.parse(localStorage.getItem('cogtre_history') || '[]');
+        const date = new Date().toLocaleString('ja-JP');
+        history.unshift({ date, mode: mode === 'search' ? '記号' : '鏡', score });
+        localStorage.setItem('cogtre_history', JSON.stringify(history.slice(0, 10))); // 直近10件
+    }
+
+    function showHistory() {
+        const history = JSON.parse(localStorage.getItem('cogtre_history') || '[]');
+        const body = document.getElementById('history-body');
+        body.innerHTML = history.map(h => `<tr><td>${h.date}</td><td>${h.mode}</td><td>${h.score}点</td></tr>`).join('');
+    }
+
+    function clearHistory() {
+        if(confirm("きろくを消してもいいですか？")) {
+            localStorage.removeItem('cogtre_history');
+            showHistory();
+        }
+    }
+
+    showHistory();
+</script>
+</body>
+</html>
